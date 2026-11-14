@@ -156,6 +156,7 @@
         <DCCReference Include="Blocks.Tests.ManifestValidator.pas"/>
         <DCCReference Include="..\Source\Blocks.Model.Database.pas"/>
         <DCCReference Include="Blocks.Tests.PackageId.pas"/>
+        <DCCReference Include="Blocks.Tests.RepositoryMerge.pas"/>
         <BuildConfiguration Include="Base">
             <Key>Base</Key>
         </BuildConfiguration>

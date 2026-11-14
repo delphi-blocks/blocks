@@ -58,6 +58,10 @@ type
     procedure TestRemoveIsCaseInsensitive;
     [Test]
     procedure TestReloadKeepsCaseInsensitiveLookup;
+    [Test]
+    procedure TestSourceIsSavedAndReloaded;
+    [Test]
+    procedure TestMissingSourceLoadsAsEmpty;
   end;
 
 implementation
@@ -163,6 +167,51 @@ begin
     LDatabase.Load;
     Assert.AreEqual('1.2.3', LDatabase.InstalledVersion('gdk.markdown4d.core'));
     Assert.AreEqual('GDK.Markdown4D.Core@1.2.3', LDatabase.ListEntries[0]);
+  finally
+    LDatabase.Free;
+  end;
+end;
+
+procedure TDatabaseIdCaseTest.TestSourceIsSavedAndReloaded;
+begin
+  var LSource := TPackageSource.Create;
+  try
+    LSource.SourceType := TPackageSource.SourceTypeBlocks;
+    LSource.Url := 'https://github.com/owner/repo';
+    var LDatabase := TDatabase.Create(FBlocksDir);
+    try
+      LDatabase.Update('owner.pkg', '1.0.0', nil, LSource);
+    finally
+      LDatabase.Free;
+    end;
+  finally
+    LSource.Free;
+  end;
+
+  var LDatabase := TDatabase.Create(FBlocksDir);
+  try
+    LDatabase.Load;
+    var LEntry := LDatabase.Packages['owner.pkg'];
+    Assert.AreEqual(TPackageSource.SourceTypeBlocks, LEntry.Source.SourceType);
+    Assert.AreEqual('https://github.com/owner/repo', LEntry.Source.Url);
+  finally
+    LDatabase.Free;
+  end;
+end;
+
+procedure TDatabaseIdCaseTest.TestMissingSourceLoadsAsEmpty;
+const
+  // A database written before the "source" field existed.
+  LegacyDatabase =
+      '{"$schema": "https://delphi-blocks.dev/schema/database.v1.json",'
+          + ' "packages": {"owner.pkg": {"id": "owner.pkg", "version": "1.0.0"}}}';
+begin
+  TFile.WriteAllText(TPath.Combine(FBlocksDir, 'database.json'), LegacyDatabase);
+  var LDatabase := TDatabase.Create(FBlocksDir);
+  try
+    LDatabase.Load;
+    Assert.AreEqual('1.0.0', LDatabase.InstalledVersion('owner.pkg'));
+    Assert.IsTrue(LDatabase.Packages['owner.pkg'].Source.IsEmpty);
   finally
     LDatabase.Free;
   end;

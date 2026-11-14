@@ -486,6 +486,28 @@ type
   end;
 
   // -----------------------------------------------------------------------
+  // Package source — the configured source a package's manifests come from
+  // -----------------------------------------------------------------------
+  TPackageSource = class
+    const
+      SourceTypeBlocks = 'blocks';
+  private
+    FSourceType: string;
+    FUrl: string;
+  public
+    procedure Assign(ASource: TPackageSource);
+    function IsEmpty: Boolean;
+
+    /// <summary>Kind of source: <c>blocks</c> (a Blocks repository). Empty when unknown
+    ///   (e.g. a database entry written before sources were recorded).</summary>
+    [JsonName('type')]
+    property SourceType: string read FSourceType write FSourceType;
+    /// <summary>The entry of the workspace <c>sources</c> setting the package comes from:
+    ///   a GitHub URL or a local path.</summary>
+    property Url: string read FUrl write FUrl;
+  end;
+
+  // -----------------------------------------------------------------------
   // Repository index entry — minimal info for search/lookup
   // -----------------------------------------------------------------------
   TRepositoryIndexEntry = class
@@ -495,6 +517,7 @@ type
     FDescription: string;
     FKeywords: TStringList;
     FVersions: TStringList;
+    FSource: TPackageSource;
   public
     constructor Create;
     destructor Destroy; override;
@@ -505,6 +528,8 @@ type
     property Keywords: TStringList read FKeywords;
     /// <summary>Available versions, sorted descending (index 0 is the latest).</summary>
     property Versions: TStringList read FVersions;
+    /// <summary>Source the package's manifests were taken from when the repository was built.</summary>
+    property Source: TPackageSource read FSource;
   end;
 
   TRepositoryIndexEntryList = class(TObjectList<TRepositoryIndexEntry>)
@@ -524,8 +549,10 @@ type
     destructor Destroy; override;
 
     /// <summary>Scans the workspace repository folder and returns a populated index.</summary>
+    /// <param name="ASources">Optional map <c>id -> source</c> (case-insensitive keys) of the
+    ///   source each package was merged from; recorded in each entry's <c>Source</c>.</param>
     /// <remarks>For each package, reads only the latest version's manifest.</remarks>
-    class function Build: TRepositoryIndex;
+    class function Build(ASources: TDictionary<string, TPackageSource> = nil): TRepositoryIndex;
 
     /// <summary>Load the index from <c>{BlocksDir}\repository\index.json</c>.</summary>
     procedure Load;
@@ -951,13 +978,36 @@ begin
   inherited Create;
   FKeywords := TStringList.Create;
   FVersions := TStringList.Create;
+  FSource := TPackageSource.Create;
 end;
 
 destructor TRepositoryIndexEntry.Destroy;
 begin
+  FSource.Free;
   FKeywords.Free;
   FVersions.Free;
   inherited;
+end;
+
+{ TPackageSource }
+
+procedure TPackageSource.Assign(ASource: TPackageSource);
+begin
+  if Assigned(ASource) then
+  begin
+    SourceType := ASource.SourceType;
+    Url := ASource.Url;
+  end
+  else
+  begin
+    SourceType := '';
+    Url := '';
+  end;
+end;
+
+function TPackageSource.IsEmpty: Boolean;
+begin
+  Result := (SourceType = '') and (Url = '');
 end;
 
 { TRepositoryIndexEntryList }
@@ -1008,7 +1058,7 @@ begin
   end;
 end;
 
-class function TRepositoryIndex.Build: TRepositoryIndex;
+class function TRepositoryIndex.Build(ASources: TDictionary<string, TPackageSource>): TRepositoryIndex;
 begin
   Result := TRepositoryIndex.Create;
   try
@@ -1069,6 +1119,9 @@ begin
           LEntry.Keywords.AddStrings(LManifest.Keywords);
           for var LSubVer in LSemVers do
             LEntry.Versions.Add(LSubVer.ToString);
+          var LSource: TPackageSource;
+          if Assigned(ASources) and ASources.TryGetValue(LId, LSource) then
+            LEntry.Source.Assign(LSource);
           Result.Entries.Add(LEntry);
         finally
           LManifest.Free;

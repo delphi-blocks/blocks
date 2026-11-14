@@ -71,6 +71,25 @@ blocks config /add sources=C:\path\to\local-repository
 After changing `sources`, run `blocks init` to refresh the local repository
 index.
 
+#### More than one source
+
+When several sources are configured, the local repository is rebuilt from all of
+them and merged **by package id**:
+
+- the **first** source in the list that provides an id wins. If a later source has
+  the same id, all of its versions are skipped with a warning, so the versions of
+  one package never mix between sources;
+- ids are compared case-insensitively: `owner.pkg` and `Owner.Pkg` are the same
+  package;
+- put the source you want to take precedence first in the list.
+
+The repository is rebuilt in a temporary folder and replaces the old one only
+when every source was read, so a failed download leaves the previous repository
+in place. Packages removed from all sources disappear from the local repository.
+
+Blocks records in `.blocks\database.json` which source each installed package came
+from (the `source` field of the package entry).
+
 ### `platforms`
 
 The platforms this workspace builds and registers packages for. When **empty**

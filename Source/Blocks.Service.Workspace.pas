@@ -83,17 +83,39 @@ type
 
     class function GetConfig: TConfig; static;
     class function GetDatabase: TDatabase; static;
-    class procedure InitializeFromSource(const ASource: string); static;
+    /// <summary>Rebuilds <c>.blocks\repository</c> from all the configured sources, then
+    ///   its index.</summary>
+    /// <remarks>
+    ///   The sources are merged <b>by package id</b> (case-insensitive) into a staging folder:
+    ///   the first source, in the order of the <c>sources</c> setting, that provides an id wins,
+    ///   and the same id in a later source is skipped with a warning, so the versions of one
+    ///   package never mix between sources. The staging folder replaces the repository only
+    ///   when every source was read, so a failed download leaves the previous one in place.
+    /// </remarks>
+    class procedure RefreshRepository; static;
+    /// <summary>Fetches one source (download for a URL, or a local folder) and merges its
+    ///   packages into <paramref name="ATargetRepo"/>.</summary>
+    /// <param name="ASources">Map <c>id -> source</c> of the packages merged so far; the
+    ///   packages taken from this source are added to it.</param>
+    class procedure MergeFromSource(
+        const ASource, ATargetRepo: string;
+        ASources: TDictionary<string, TPackageSource>
+    ); static;
     /// <summary>Ensures <paramref name="ADir"/> does not exist before a fetch, applying the
     ///   overwrite/prompt policy when it does.</summary>
     class procedure EnsureCleanDir(const ADir: string; AOptions: TWorkspaceOptions); static;
     /// <summary>Rebuilds <c>.blocks\repository\index.json</c> from the local repository.</summary>
-    class procedure RebuildIndex; static;
+    /// <param name="ASources">Map <c>id -> source</c> recorded in the index entries.</param>
+    class procedure RebuildIndex(ASources: TDictionary<string, TPackageSource>); static;
+    /// <summary>Copies into <paramref name="ASource"/> the source the repository index
+    ///   records for package <paramref name="AId"/>; leaves it empty when unknown.</summary>
+    class procedure GetPackageSource(const AId: string; ASource: TPackageSource); static;
     /// <summary>Resolves an install/uninstall argument to a package id (<c>vendor.name</c>).</summary>
     /// <remarks>
-    ///   If <paramref name="AArg"/> contains a dot it is assumed to already be an id and
-    ///   returned unchanged. Otherwise the repository index is searched by name; ambiguous
-    ///   matches are resolved interactively (or raise when <paramref name="ASilent"/> is true).
+    ///   The argument is first looked up as an id in the repository index (case-insensitive,
+    ///   returning the canonical spelling), then as a package name; ambiguous names are
+    ///   resolved interactively (or raise when <paramref name="ASilent"/> is true). An
+    ///   argument with a dot that matches nothing is returned unchanged, as an id.
     /// </remarks>
     class function ResolvePackageId(const AArg: string; ASilent: Boolean = False): string; static;
     class procedure TestDelphiRunning(AProduct: TProduct); static;
@@ -134,6 +156,18 @@ type
     class constructor Create;
     class destructor Destroy;
   public
+    /// <summary>Copies into <paramref name="ATargetRepo"/> the packages of a fetched
+    ///   repository folder (<c>{vendor}\{name}\{version}</c>) whose id is not already in
+    ///   <paramref name="ASources"/>, and adds them to it as coming from
+    ///   <paramref name="ASource"/>. A package already in the map is skipped with a warning.</summary>
+    /// <param name="ASourceRepo">The source's <c>.blocks\repository</c> folder.</param>
+    /// <param name="ATargetRepo">Repository folder being built.</param>
+    /// <param name="ASource">The source as configured (URL or local path).</param>
+    /// <param name="ASources">Map <c>id -> source</c> with case-insensitive keys.</param>
+    class procedure MergeRepositoryFolder(
+        const ASourceRepo, ATargetRepo, ASource: string;
+        ASources: TDictionary<string, TPackageSource>
+    ); static;
     /// <summary>Get a refernce to the database of installed packages.</summary>
     class property Database: TDatabase read GetDatabase;
     /// <summary>Get a refernce to the workspace configuration.</summary>
@@ -656,17 +690,10 @@ begin
   if Config.Sources.Count = 0 then
     raise Exception.Create('No sources configured. Use "blocks config /add sources=<url>" to add one.');
 
-  var RepoDir := TPath.Combine(GetBlocksDir, 'repository');
-  if TDirectory.Exists(RepoDir) then
-  begin
+  if TDirectory.Exists(TPath.Combine(GetBlocksDir, 'repository')) then
     TConsole.WriteLine('Workspace already initialised, updating repository...', clCyan);
-    TDirectory.Delete(RepoDir, True);
-  end;
 
-  for var LSource in Config.Sources do
-    InitializeFromSource(LSource);
-
-  RebuildIndex;
+  RefreshRepository;
 
   if Config.UpdateDCPSearchPath then
     LSelectedProduct.CheckDCPPath(AWorkDir);
@@ -685,10 +712,10 @@ begin
   Result := True;
 end;
 
-class procedure TWorkspace.RebuildIndex;
+class procedure TWorkspace.RebuildIndex(ASources: TDictionary<string, TPackageSource>);
 begin
   TConsole.WriteLine('Building repository index...', clCyan);
-  var LIndex := TRepositoryIndex.Build;
+  var LIndex := TRepositoryIndex.Build(ASources);
   try
     LIndex.Save;
     TConsole.WriteLine(Format('Index built: %d packages', [LIndex.Entries.Count]), clGreen);
@@ -697,9 +724,88 @@ begin
   end;
 end;
 
-class procedure TWorkspace.InitializeFromSource(const ASource: string);
+class procedure TWorkspace.GetPackageSource(const AId: string; ASource: TPackageSource);
 begin
-  var RepoDir := TPath.Combine(GetBlocksDir, 'repository');
+  ASource.Assign(nil);
+  var LIndex := TRepositoryIndex.Create;
+  try
+    LIndex.Load;
+    var LEntry := LIndex.FindById(AId);
+    if Assigned(LEntry) then
+      ASource.Assign(LEntry.Source);
+  finally
+    LIndex.Free;
+  end;
+end;
+
+class procedure TWorkspace.RefreshRepository;
+begin
+  if Config.Sources.Count = 0 then
+    raise Exception.Create('No sources configured. Use "blocks config /add sources=<url>" to add one.');
+
+  var LRepoDir := TPath.Combine(GetBlocksDir, 'repository');
+  var LStagingDir := TPath.Combine(GetBlocksDir, 'repository.new');
+  TFileUtils.SafeDeleteDirectory(LStagingDir);
+  TDirectory.CreateDirectory(LStagingDir);
+
+  // Package ids are case-insensitive, so the map that decides which source owns an id is too.
+  var LSources := TObjectDictionary<string, TPackageSource>.Create([doOwnsValues], TIStringComparer.Ordinal);
+  try
+    try
+      for var LSource in Config.Sources do
+        MergeFromSource(LSource, LStagingDir, LSources);
+    except
+      TFileUtils.SafeDeleteDirectory(LStagingDir);
+      raise;
+    end;
+
+    TFileUtils.SafeDeleteDirectory(LRepoDir);
+    TDirectory.Move(LStagingDir, LRepoDir);
+    TConsole.WriteLine('Repository updated: ' + LRepoDir, clGreen);
+
+    RebuildIndex(LSources);
+  finally
+    LSources.Free;
+  end;
+end;
+
+class procedure TWorkspace.MergeRepositoryFolder(
+    const ASourceRepo, ATargetRepo, ASource: string;
+    ASources: TDictionary<string, TPackageSource>
+);
+begin
+  for var LVendorDir in TDirectory.GetDirectories(ASourceRepo) do
+  begin
+    var LVendor := TPath.GetFileName(LVendorDir);
+    for var LPackageDir in TDirectory.GetDirectories(LVendorDir) do
+    begin
+      var LPackage := TPath.GetFileName(LPackageDir);
+      var LId := LVendor + '.' + LPackage;
+
+      var LOwner: TPackageSource;
+      if ASources.TryGetValue(LId, LOwner) then
+      begin
+        TConsole.WriteWarning(Format('Skipping %s from %s: already provided by %s', [LId, ASource, LOwner.Url]));
+        Continue;
+      end;
+
+      // On a case-insensitive file system a vendor folder already created by another
+      // source with a different case is reused, which is fine: ids do not collide.
+      TDirectory.Copy(LPackageDir, TPath.Combine([ATargetRepo, LVendor, LPackage]));
+
+      var LNewSource := TPackageSource.Create;
+      LNewSource.SourceType := TPackageSource.SourceTypeBlocks;
+      LNewSource.Url := ASource;
+      ASources.Add(LId, LNewSource);
+    end;
+  end;
+end;
+
+class procedure TWorkspace.MergeFromSource(
+    const ASource, ATargetRepo: string;
+    ASources: TDictionary<string, TPackageSource>
+);
+begin
   var DownloadDir := '';
   var SourceRepo: string;
 
@@ -745,11 +851,12 @@ begin
     TConsole.WriteLine;
   end;
 
-  TDirectory.Copy(SourceRepo, RepoDir);
-  TConsole.WriteLine('Repository updated: ' + RepoDir, clGreen);
-
-  if DownloadDir <> '' then
-    TFileUtils.SafeDeleteDirectory(DownloadDir);
+  try
+    MergeRepositoryFolder(SourceRepo, ATargetRepo, ASource, ASources);
+  finally
+    if DownloadDir <> '' then
+      TFileUtils.SafeDeleteDirectory(DownloadDir);
+  end;
 end;
 
 class procedure TWorkspace.TestDelphiRunning(AProduct: TProduct);
@@ -1034,7 +1141,15 @@ begin
 
   // Update database (record the direct dependencies too)
   if not (woBuildOnly in AOptions) then
-    Database.Update(AManifest.Id, AManifest.Version, AManifest.Dependencies);
+  begin
+    var LSource := TPackageSource.Create;
+    try
+      GetPackageSource(AManifest.Id, LSource);
+      Database.Update(AManifest.Id, AManifest.Version, AManifest.Dependencies, LSource);
+    finally
+      LSource.Free;
+    end;
+  end;
 
   // afterInstall scripts
   RunManifestScripts(AManifest, TScriptRunner.EventAfterInstall, WorkDir, LProjectDir, AProduct, Config);
@@ -1560,10 +1675,7 @@ begin
   if not TDirectory.Exists(RepoDir) then
     raise Exception.Create('Repository not found.');
 
-  for var LSource in Config.Sources do
-    InitializeFromSource(LSource);
-
-  RebuildIndex;
+  RefreshRepository;
 
   var LProduct := Config.Product;
   if LProduct = '' then

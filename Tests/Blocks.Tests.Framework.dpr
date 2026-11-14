@@ -54,7 +54,8 @@ uses
   Blocks.Model.ManifestValidator in '..\Source\Blocks.Model.ManifestValidator.pas',
   Blocks.Tests.ManifestValidator in 'Blocks.Tests.ManifestValidator.pas',
   Blocks.Model.Database in '..\Source\Blocks.Model.Database.pas',
-  Blocks.Tests.PackageId in 'Blocks.Tests.PackageId.pas';
+  Blocks.Tests.PackageId in 'Blocks.Tests.PackageId.pas',
+  Blocks.Tests.RepositoryMerge in 'Blocks.Tests.RepositoryMerge.pas';
 
 var
   runner : ITestRunner;

@@ -34,6 +34,7 @@ type
     FVersion: string;
     FTimestamp: TDateTime;
     FDependencies: TDependencyMap;
+    FSource: TPackageSource;
   public
     constructor Create;
     destructor Destroy; override;
@@ -46,6 +47,10 @@ type
     ///   <c>dependencies</c>). Empty for entries written before this field
     ///   existed; populated on the next install/build of the package.</summary>
     property Dependencies: TDependencyMap read FDependencies;
+    /// <summary>Source the package was installed from (type and configured source).
+    ///   Empty for entries written before this field existed: they come from a Blocks
+    ///   repository.</summary>
+    property Source: TPackageSource read FSource;
   end;
 
   TDatabase = class
@@ -103,8 +108,10 @@ type
     /// <param name="AVersion">Version string of the installed package.</param>
     /// <param name="ADependencies">Direct dependencies to record (the manifest's
     ///   <c>dependencies</c> map); copied into the entry. Pass <c>nil</c> for none.</param>
+    /// <param name="ASource">Source the package was installed from; copied into the entry.
+    ///   Pass <c>nil</c> when unknown.</param>
     /// <remarks>Any existing entry for the same package is replaced.</remarks>
-    procedure Update(const LibraryId, AVersion: string; ADependencies: TDependencyMap);
+    procedure Update(const LibraryId, AVersion: string; ADependencies: TDependencyMap; ASource: TPackageSource = nil);
 
     /// <summary>Load the package database from systems.</summary>
     procedure Load;
@@ -135,10 +142,12 @@ constructor TInstalledPackage.Create;
 begin
   inherited;
   FDependencies := TDependencyMap.Create;
+  FSource := TPackageSource.Create;
 end;
 
 destructor TInstalledPackage.Destroy;
 begin
+  FSource.Free;
   FDependencies.Free;
   inherited;
 end;
@@ -254,7 +263,7 @@ begin
     Result := '';
 end;
 
-procedure TDatabase.Update(const LibraryId, AVersion: string; ADependencies: TDependencyMap);
+procedure TDatabase.Update(const LibraryId, AVersion: string; ADependencies: TDependencyMap; ASource: TPackageSource);
 begin
   var LInstalledPackage := TInstalledPackage.Create;
   try
@@ -264,6 +273,7 @@ begin
     if Assigned(ADependencies) then
       for var LDependency in ADependencies do
         LInstalledPackage.Dependencies.Add(LDependency.Key, LDependency.Value);
+    LInstalledPackage.Source.Assign(ASource);
     // Remove first: AddOrSetValue would keep the key's previous spelling, while the
     // entry must take the case of LibraryId (the manifest's canonical id).
     FPackages.Remove(LibraryId);
