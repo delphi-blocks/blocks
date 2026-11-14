@@ -458,10 +458,12 @@ Errors:
   (at least one platform) and `packages` (at least one package).
 - `$schema` is not a supported schema. Currently only
   `https://delphi-blocks.dev/schema/package.v1.json` is accepted.
-- `id` is not in `vendor.name` form: it must contain exactly one dot, and both parts
-  must be valid Windows file names (no `< > : " / \ | ? *`, no control characters,
-  no trailing dot or space, no reserved device names such as `CON` or `NUL`).
-- `name` contains a dot or is not a valid file name.
+- `id` is not in `vendor.name` form: it must contain at least one dot, and every
+  dot-separated part must be a valid Windows file name (no `< > : " / \ | ? *`, no
+  control characters, no empty part, no trailing space, no reserved device names
+  such as `CON` or `NUL`). The name may contain further dots (`GDK.Markdown4D.Core`):
+  the id is split on its first dot.
+- `name` is not a valid file name (dots are allowed, but not as the last character).
 - `version` is not `MAJOR.MINOR.PATCH` (an optional fourth build number is allowed).
 - `repository.type` is not one of `github`, `bitbucket`, `git`, `svn`, `local`, `none`.
 - `repository.url` is missing (for any type but `none`) or invalid: an `http(s)` URL

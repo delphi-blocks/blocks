@@ -70,8 +70,8 @@ which other packages are required.
 
 | Field | Description |
 |-------|-------------|
-| `id` | Unique package identifier in `vendor.name` form. |
-| `name` | Human-readable package name. Used by `search` and as the extracted project folder name. |
+| `id` | Unique package identifier in `vendor.name` form. The id is split on its first dot, so the name may contain further dots (`GDK.Markdown4D.Core` is vendor `GDK`, name `Markdown4D.Core`). Ids are case-insensitive: `owner.pkg` and `Owner.Pkg` are the same package; the spelling in the manifest is the canonical one. |
+| `name` | Human-readable package name. Used by `search` and as the extracted project folder name, so it must be a valid file name; dots are allowed (`VSoft.SynEdit`). |
 | `version` | Package version in `MAJOR.MINOR.PATCH` form. |
 | `description` | Short description, shown by `search` and `view`. |
 | `license` | SPDX license identifier (e.g. `Apache-2.0`). |

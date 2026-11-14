@@ -1655,8 +1655,8 @@ begin
   TConsole.WriteLine('  mandatory fields: $schema, id, name, version; platforms and packages too,');
   TConsole.WriteLine('    unless it is a meta-package (repository.type "none" or no repository);');
   TConsole.WriteLine('  $schema is a supported schema;');
-  TConsole.WriteLine('  id is vendor.name (one dot, file-name-safe characters);');
-  TConsole.WriteLine('  name is a valid file name without dots;');
+  TConsole.WriteLine('  id is vendor.name (the name may contain dots, file-name-safe characters);');
+  TConsole.WriteLine('  name is a valid file name;');
   TConsole.WriteLine('  repository.type is supported and repository.url is a valid URL;');
   TConsole.WriteLine('  packages[].type contains runtime and/or designtime;');
   TConsole.WriteLine('  packageOptions.folders keys and packages[].products are known Delphi versions.');

@@ -52,7 +52,9 @@ uses
   Blocks.Model.Config in '..\Source\Blocks.Model.Config.pas',
   Blocks.Tests.Config in 'Blocks.Tests.Config.pas',
   Blocks.Model.ManifestValidator in '..\Source\Blocks.Model.ManifestValidator.pas',
-  Blocks.Tests.ManifestValidator in 'Blocks.Tests.ManifestValidator.pas';
+  Blocks.Tests.ManifestValidator in 'Blocks.Tests.ManifestValidator.pas',
+  Blocks.Model.Database in '..\Source\Blocks.Model.Database.pas',
+  Blocks.Tests.PackageId in 'Blocks.Tests.PackageId.pas';
 
 var
   runner : ITestRunner;

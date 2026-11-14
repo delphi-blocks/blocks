@@ -52,19 +52,30 @@ type
     procedure TestUnsupportedSchema;
     [Test]
     [TestCase('NoDot', 'vendorname')]
-    [TestCase('TwoDots', 'vendor.name.x')]
     [TestCase('EmptyVendor', '.name')]
     [TestCase('EmptyName', 'vendor.')]
+    [TestCase('EmptyInnerPart', 'vendor..name')]
+    [TestCase('TrailingDot', 'vendor.name.')]
     [TestCase('Backslash', 'ven\dor.name')]
     [TestCase('Slash', 'vendor.na/me')]
     [TestCase('Reserved', 'con.name')]
+    [TestCase('ReservedInnerPart', 'vendor.con.name')]
     procedure TestInvalidId(const AId: string);
     [Test]
-    [TestCase('Dot', 'My.Lib')]
+    [TestCase('ThreeParts', 'GDK.Markdown4D.Core')]
+    [TestCase('FourParts', 'VSoft.System.Console.Extra')]
+    procedure TestMultiDotIdIsValid(const AId: string);
+    [Test]
     [TestCase('Colon', 'My:Lib')]
     [TestCase('Asterisk', 'My*Lib')]
     [TestCase('TrailingSpace', 'MyLib ')]
+    [TestCase('TrailingDot', 'MyLib.')]
+    [TestCase('Reserved', 'nul.lib')]
     procedure TestInvalidName(const AName: string);
+    [Test]
+    [TestCase('OneDot', 'My.Lib')]
+    [TestCase('TwoDots', 'VSoft.System.Console')]
+    procedure TestNameWithDotsIsValid(const AName: string);
     [Test]
     [TestCase('TwoParts', '1.2')]
     [TestCase('Text', 'abc')]
@@ -204,6 +215,22 @@ begin
   FManifest.AddPair('id', AId);
   Run;
   Assert.IsTrue(HasError('id'));
+end;
+
+procedure TManifestValidatorTest.TestMultiDotIdIsValid(const AId: string);
+begin
+  FManifest.RemovePair('id').Free;
+  FManifest.AddPair('id', AId);
+  Run;
+  Assert.IsFalse(HasError('id'));
+end;
+
+procedure TManifestValidatorTest.TestNameWithDotsIsValid(const AName: string);
+begin
+  FManifest.RemovePair('name').Free;
+  FManifest.AddPair('name', AName);
+  Run;
+  Assert.IsFalse(HasError('name'));
 end;
 
 procedure TManifestValidatorTest.TestInvalidName(const AName: string);

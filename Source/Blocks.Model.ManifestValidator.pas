@@ -82,8 +82,10 @@ type
     ///   (<c>&lt; &gt; : " / \ | ? *</c>) or control characters, no trailing dot or
     ///   space and not a reserved device name (<c>CON</c>, <c>NUL</c>, <c>COM1</c>, ...).</summary>
     class function IsValidFileName(const AValue: string): Boolean; static;
-    /// <summary>Returns <c>True</c> for a package id in <c>vendor.name</c> form: a
-    ///   single dot and two non-empty parts that are valid file names.</summary>
+    /// <summary>Returns <c>True</c> for a package id in <c>vendor.name</c> form: at
+    ///   least one dot, and every dot-separated part non-empty and a valid file name.
+    ///   The name may contain further dots (<c>GDK.Markdown4D.Core</c>): the id is split
+    ///   on its first dot.</summary>
     class function IsValidPackageId(const AValue: string): Boolean; static;
     /// <summary>Returns <c>True</c> for a Delphi version key such as <c>delphi12</c>
     ///   or <c>delphi12+</c> (a supported internal version name, optionally
@@ -252,8 +254,16 @@ end;
 
 class function TManifestValidator.IsValidPackageId(const AValue: string): Boolean;
 begin
+  // vendor.name, where the name may itself contain dots (e.g. "GDK.Markdown4D.Core"):
+  // the id is split on its first dot, so every dot-separated part must be non-empty
+  // and file-name-safe.
   var LParts := AValue.Split(['.']);
-  Result := (Length(LParts) = 2) and IsValidFileName(LParts[0]) and IsValidFileName(LParts[1]);
+  if Length(LParts) < 2 then
+    Exit(False);
+  for var LPart in LParts do
+    if not IsValidFileName(LPart) then
+      Exit(False);
+  Result := True;
 end;
 
 class function TManifestValidator.IsValidProductKey(const AValue: string): Boolean;
@@ -404,7 +414,7 @@ begin
     AddError(
         'id',
         Format(
-            '"%s" must be in the form vendor.name: a single dot and two non-empty parts '
+            '"%s" must be in the form vendor.name: at least one dot and non-empty parts '
                 + 'made of characters valid in a file name',
             [AId]
         )
@@ -419,9 +429,9 @@ var
 begin
   if not ReadRequiredString(ARoot, 'name', LName) then
     Exit;
-  if LName.Contains('.') then
-    AddError('name', Format('"%s" must not contain a dot', [LName]))
-  else if not IsValidFileName(LName) then
+  // The name is used as a folder name (project dir, .blocks\lib\<name>): dots are
+  // allowed, as long as it is a valid file name (no trailing dot, no reserved name).
+  if not IsValidFileName(LName) then
     AddError('name', Format('"%s" is not a valid file name', [LName]));
 end;
 

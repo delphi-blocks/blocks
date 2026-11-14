@@ -425,6 +425,13 @@ type
       FRegistry: TDictionary<string, TManifestScriptArgumentsClass>;
   public
     class function GetManifest(const APackageName, APackageVersion: string): TManifest;
+    /// <summary>Splits a package id into vendor and name on its <b>first</b> dot:
+    ///   <c>GDK.Markdown4D.Core</c> gives vendor <c>GDK</c> and name <c>Markdown4D.Core</c>.</summary>
+    /// <param name="AId">Package identifier (<c>vendor.name</c>; the name may contain further dots).</param>
+    /// <param name="AVendor">Receives the part before the first dot.</param>
+    /// <param name="AName">Receives the part after the first dot.</param>
+    /// <returns><c>False</c> when the id has no dot or an empty vendor or name.</returns>
+    class function TrySplitId(const AId: string; out AVendor, AName: string): Boolean; static;
     /// <summary>Returns the directory a package's manifest lives in:
     ///   <c>{AWorkspaceDir}\.blocks\repository\{vendor}\{name}\{AVersion}</c>.</summary>
     /// <param name="AWorkspaceDir">Workspace root directory.</param>
@@ -532,6 +539,11 @@ type
     /// <summary>Returns entries whose <c>Name</c> matches <paramref name="AName"/> exactly (case insensitive).</summary>
     /// <param name="AName">Package name to look up; package names are not guaranteed to be unique.</param>
     function FindByName(const AName: string): TArray<TRepositoryIndexEntry>;
+
+    /// <summary>Returns the entry whose <c>Id</c> matches <paramref name="AId"/> (case insensitive),
+    ///   or <c>nil</c> when there is none.</summary>
+    /// <param name="AId">Package id to look up.</param>
+    function FindById(const AId: string): TRepositoryIndexEntry;
 
     property Entries: TRepositoryIndexEntryList read FEntries;
   end;
@@ -846,10 +858,25 @@ begin
   FRegistry.Free;
 end;
 
-class function TManifest.GetManifest(const APackageName, APackageVersion: string): TManifest;
+class function TManifest.TrySplitId(const AId: string; out AVendor, AName: string): Boolean;
 begin
-  var LPackagePair := APackageName.Split(['.']);
-  if Length(LPackagePair) <> 2 then
+  var LDotPos := AId.IndexOf('.');
+  if LDotPos < 0 then
+  begin
+    AVendor := '';
+    AName := '';
+    Exit(False);
+  end;
+  AVendor := AId.Substring(0, LDotPos);
+  AName := AId.Substring(LDotPos + 1);
+  Result := (AVendor <> '') and (AName <> '');
+end;
+
+class function TManifest.GetManifest(const APackageName, APackageVersion: string): TManifest;
+var
+  LVendor, LName: string;
+begin
+  if not TrySplitId(APackageName, LVendor, LName) then
     raise Exception.Create('Package id should be "vendor.name"');
 
   var LVersions := GetVersions(APackageName);
@@ -866,7 +893,7 @@ begin
   end;
 
   var LManifestDir := GetManifestPath(TWorkspace.WorkDir, APackageName, LBest.ToString);
-  var LFullPath := TPath.Combine(LManifestDir, LPackagePair[0] + '.' + LPackagePair[1] + '.manifest.json');
+  var LFullPath := TPath.Combine(LManifestDir, LVendor + '.' + LName + '.manifest.json');
   if not FileExists(LFullPath) then
     raise Exception.CreateFmt('Manifest file not found: %s', [LFullPath]);
 
@@ -880,23 +907,24 @@ begin
 end;
 
 class function TManifest.GetManifestPath(const AWorkspaceDir, AId, AVersion: string): string;
+var
+  LVendor, LName: string;
 begin
-  var LPackagePair := AId.Split(['.']);
-  if Length(LPackagePair) <> 2 then
+  if not TrySplitId(AId, LVendor, LName) then
     raise Exception.Create('Package id should be "vendor.name"');
 
-  Result := TPath.Combine([AWorkspaceDir, '.blocks', 'repository', LPackagePair[0], LPackagePair[1], AVersion]);
+  Result := TPath.Combine([AWorkspaceDir, '.blocks', 'repository', LVendor, LName, AVersion]);
 end;
 
 class function TManifest.GetVersions(const APackageName: string): TArray<TSemVer>;
 var
   LResult: TArray<TSemVer>;
+  LVendor, LName: string;
 begin
-  var LPackagePair := APackageName.Split(['.']);
-  if Length(LPackagePair) <> 2 then
+  if not TrySplitId(APackageName, LVendor, LName) then
     raise Exception.Create('Package id should be "vendor.name"');
 
-  var LVersionsDir := TPath.Combine(TWorkspace.BlocksDir, 'repository', LPackagePair[0], LPackagePair[1]);
+  var LVersionsDir := TPath.Combine(TWorkspace.BlocksDir, 'repository', LVendor, LName);
   if not TDirectory.Exists(LVersionsDir) then
     raise Exception.CreateFmt('Package "%s" not found in repository. Try to update the repository', [APackageName]);
 
@@ -1030,7 +1058,12 @@ begin
 
         try
           var LEntry := TRepositoryIndexEntry.Create;
-          LEntry.Id := LId;
+          // The folder name may differ in case from the id (the file system is
+          // case-insensitive and the folder keeps the case of whoever created it
+          // first): the manifest holds the canonical spelling.
+          LEntry.Id :=
+              if SameText(LManifest.Id, LId) then LManifest.Id
+              else LId;
           LEntry.Name := LManifest.Name;
           LEntry.Description := LManifest.Description;
           LEntry.Keywords.AddStrings(LManifest.Keywords);
@@ -1068,6 +1101,14 @@ begin
         Break;
       end;
   end;
+end;
+
+function TRepositoryIndex.FindById(const AId: string): TRepositoryIndexEntry;
+begin
+  for var LEntry in FEntries do
+    if SameText(LEntry.Id, AId) then
+      Exit(LEntry);
+  Result := nil;
 end;
 
 function TRepositoryIndex.FindByName(const AName: string): TArray<TRepositoryIndexEntry>;

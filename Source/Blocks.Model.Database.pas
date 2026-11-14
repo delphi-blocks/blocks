@@ -18,6 +18,7 @@ uses
   System.SysUtils,
   System.IOUtils,
   System.Generics.Collections,
+  System.Generics.Defaults,
   Blocks.Model.Manifest,
   Blocks.JSON;
 
@@ -232,7 +233,8 @@ end;
 constructor TDatabase.Create(const ABlocksDir: string);
 begin
   inherited Create;
-  FPackages := TObjectDictionary<string, TInstalledPackage>.Create([doOwnsValues]);
+  // Package ids are case-insensitive: "owner.pkg" and "Owner.Pkg" are the same package.
+  FPackages := TObjectDictionary<string, TInstalledPackage>.Create([doOwnsValues], TIStringComparer.Ordinal);
   FDatabasePath := TPath.Combine(ABlocksDir, 'database.json')
 end;
 
@@ -262,7 +264,10 @@ begin
     if Assigned(ADependencies) then
       for var LDependency in ADependencies do
         LInstalledPackage.Dependencies.Add(LDependency.Key, LDependency.Value);
-    FPackages.AddOrSetValue(LibraryId, LInstalledPackage);
+    // Remove first: AddOrSetValue would keep the key's previous spelling, while the
+    // entry must take the case of LibraryId (the manifest's canonical id).
+    FPackages.Remove(LibraryId);
+    FPackages.Add(LibraryId, LInstalledPackage);
     TConsole.WriteLine('Database updated: ' + LibraryId + '@' + AVersion, clDkGray);
     Save;
   except

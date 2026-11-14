@@ -504,13 +504,22 @@ end;
 
 class function TWorkspace.ResolvePackageId(const AArg: string; ASilent: Boolean): string;
 begin
-  if AArg.Contains('.') then
-    Exit(AArg);
-
   var LIndex := TRepositoryIndex.Create;
   try
     LIndex.Load;
+
+    // Ids are case-insensitive: return the canonical spelling from the index, so
+    // messages and the database use the manifest's case, not the user's.
+    var LEntry := LIndex.FindById(AArg);
+    if Assigned(LEntry) then
+      Exit(LEntry.Id);
+
+    // Not an id: try it as a package name (names may contain dots too).
     var LMatches := LIndex.FindByName(AArg);
+    if (Length(LMatches) = 0) and AArg.Contains('.') then
+      // Looks like an id that is not in the index (e.g. the index is stale):
+      // let the caller report it against the repository.
+      Exit(AArg);
     if Length(LMatches) = 0 then
       raise Exception.CreateFmt('Package "%s" not found in repository. Try to update the repository', [AArg]);
     if Length(LMatches) = 1 then
