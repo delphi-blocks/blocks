@@ -116,6 +116,14 @@ function RegExReplace(const AInput, APattern: string; const AEvaluator: TMatchEv
 ///   backward compatibility. Unknown variables resolve to an empty string.</summary>
 function ExpandVariables(const AValue: string; AEnvironmentVariables: TStrings): string;
 
+/// <summary>Expands the <c>$(VAR)</c> references in <paramref name="AValue"/>
+///   that name a variable defined in <paramref name="AEnvironmentVariables"/>.</summary>
+/// <remarks>Meant for file contents: unlike <see cref="ExpandVariables"/> the
+///   <c>%VAR%</c> syntax is not recognised (it clashes with batch files and format
+///   strings) and references to unknown variables are left as they are, so IDE
+///   macros such as <c>$(BDS)</c> survive.</remarks>
+function ExpandKnownVariables(const AValue: string; AEnvironmentVariables: TStrings): string;
+
 /// <summary>Returns True if <paramref name="APlatform"/> is a POSIX target
 ///   (Linux, Android or iOS/macOS), as opposed to a Windows target.</summary>
 function IsPosix(const APlatform: string): Boolean;
@@ -219,6 +227,22 @@ begin
   // so the matched variable name is always Groups[1].
   Result := RegExReplace(AValue, '%([^%]+)%', LLookup);
   Result := RegExReplace(Result, '\$\(([^)]+)\)', LLookup);
+end;
+
+function ExpandKnownVariables(const AValue: string; AEnvironmentVariables: TStrings): string;
+var
+  LLookup: TMatchEvaluatorFunc;
+begin
+  LLookup :=
+      function(const AMatch: TMatch): string
+      begin
+        var LName := AMatch.Groups[1].Value;
+        if AEnvironmentVariables.IndexOfName(LName) >= 0 then
+          Result := AEnvironmentVariables.Values[LName]
+        else
+          Result := AMatch.Value;
+      end;
+  Result := RegExReplace(AValue, '\$\(([^)]+)\)', LLookup);
 end;
 
 function IsPosix(const APlatform: string): Boolean;

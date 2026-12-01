@@ -237,13 +237,16 @@ type
   ///   object: <c>{ "source": "...", "target": "...", "recursive": true }</c>.
   ///   <c>source</c> and <c>target</c> are mandatory and subject to <c>$(VAR)</c>
   ///   expansion at run time; <c>recursive</c> is optional and defaults to
-  ///   <c>False</c>. The legacy names <c>inputFile</c>/<c>outputFile</c> are still
-  ///   accepted as a fallback when <c>source</c>/<c>target</c> are absent.</summary>
+  ///   <c>False</c>. <c>expand</c> is optional and defaults to <c>False</c>: when set,
+  ///   the <c>$(VAR)</c> references inside the copied files are expanded. The legacy
+  ///   names <c>inputFile</c>/<c>outputFile</c> are still accepted as a fallback when
+  ///   <c>source</c>/<c>target</c> are absent.</summary>
   TManifestCopyArguments = class(TManifestScriptArguments)
   private
     FSource: string;
     FTarget: string;
     FRecursive: Boolean;
+    FExpand: Boolean;
   public
     /// <summary>File or directory to copy from.</summary>
     property Source: string read FSource;
@@ -252,6 +255,10 @@ type
     /// <summary>When <c>True</c> and <see cref="Source"/> is a directory, its
     ///   sub-directories are copied as well. Ignored for a single-file copy.</summary>
     property Recursive: Boolean read FRecursive;
+    /// <summary>When <c>True</c> every copied file is treated as text and the
+    ///   <c>$(VAR)</c> references in its content are replaced with the event
+    ///   variables; references to unknown variables are left untouched.</summary>
+    property Expand: Boolean read FExpand;
 
     /// <summary>DEPRECATED - use <see cref="Source"/>. Legacy alias kept for
     ///   manifests written before the rename; reads the very same field.</summary>
@@ -1266,6 +1273,7 @@ begin
     FTarget := AValue.GetValue<string>('outputFile', '');
 
   FRecursive := AValue.GetValue<Boolean>('recursive', False);
+  FExpand := AValue.GetValue<Boolean>('expand', False);
 end;
 
 { TManifestRepository }

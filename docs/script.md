@@ -208,6 +208,7 @@ Copies a file or a whole directory from one path to another. Valid for any event
 | `source`    | yes      | File or directory to copy. Variable-expanded; a relative path is resolved against `$(PROJECT_PATH)`. |
 | `target`    | yes      | Destination file (when `source` is a file) or directory. Variable-expanded; a relative path is resolved against `$(PROJECT_PATH)`. |
 | `recursive` | no       | When `source` is a directory, also copy its sub-directories. Defaults to `false`; ignored for a single-file copy. |
+| `expand`    | no       | When `true`, every copied file is treated as text and the `$(VAR)` references in its **content** are replaced with the event variables. Defaults to `false` (files are copied byte for byte). |
 
 `source` and `target` are mandatory; an empty value (including one that expands
 to empty) raises an error, as does a `source` that does not exist. Missing target
@@ -217,6 +218,37 @@ When `source` is a directory, its files are copied **into** `target` (the
 directory itself is not recreated as a level); with `"recursive": true` the whole
 tree below it is copied as well. When `source` is a file and `target` is an
 existing directory, the file is copied into it keeping its name.
+
+With `"expand": true` the content expansion differs from the one applied to the
+arguments, because it runs on arbitrary files:
+
+- only the `$(VAR)` syntax is recognised: the legacy `%VAR%` form is **not**
+  expanded, so batch files and format strings such as `'%d%%'` are left alone;
+- a reference to a variable that the event does not define (or whose value is
+  empty) is **left as it is** instead of becoming an empty string, so IDE macros
+  such as `$(BDS)` or `$(Platform)` survive the copy;
+- the encoding is kept: a file with a BOM (UTF-8, UTF-16) is written back with the
+  same encoding and BOM; a file without a BOM is read as UTF-8, or as ANSI when it
+  is not valid UTF-8.
+
+Use it only on text files: when `source` is a directory every file in it is
+expanded, binaries included.
+
+```json
+{
+  "description": "Generate the include with the absolute source paths",
+  "event": "afterFetchSources",
+  "command": "copy",
+  "args": {
+    "source": "$(MANIFEST_PATH)\\Paths.inc",
+    "target": "IDE\\Paths.inc",
+    "expand": true
+  }
+}
+```
+
+where `Paths.inc`, shipped next to the manifest, contains for example
+`const SourceDir = '$(PROJECT_PATH)\Source';`.
 
 > The former field names `inputFile` and `outputFile` are deprecated but still
 > accepted, so existing manifests keep working. They are only read when `source` /

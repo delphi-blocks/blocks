@@ -731,6 +731,43 @@ procedure TCopyCommand.Run(
     AConfig: TConfig
 );
 
+var
+  LCopyArgs: TManifestCopyArguments;
+
+  // Copies a single file. With "expand" the file is read as text (encoding taken
+  // from its BOM, UTF-8 otherwise), its $(VAR) references are expanded and it is
+  // written back with the same encoding and BOM; otherwise it is copied as is.
+  procedure CopyFile(const ASourceFile, ATargetFile: string);
+  begin
+    if not LCopyArgs.Expand then
+    begin
+      TFile.Copy(ASourceFile, ATargetFile, True);
+      Exit;
+    end;
+
+    var LBytes := TFile.ReadAllBytes(ASourceFile);
+    var LEncoding: TEncoding := nil;
+    var LPreambleSize := TEncoding.GetBufferEncoding(LBytes, LEncoding, TEncoding.UTF8);
+    var LText: string;
+    try
+      LText := LEncoding.GetString(LBytes, LPreambleSize, Length(LBytes) - LPreambleSize);
+    except
+      // A file without BOM that is not valid UTF-8 is read as ANSI, so its
+      // accented characters are written back unchanged.
+      on EEncodingError do
+      begin
+        if LPreambleSize <> 0 then
+          raise;
+        LEncoding := TEncoding.ANSI;
+        LText := LEncoding.GetString(LBytes);
+      end;
+    end;
+    LText := ExpandKnownVariables(LText, AEnvironmentVariables);
+
+    var LOutput := Copy(LBytes, 0, LPreambleSize) + LEncoding.GetBytes(LText);
+    TFile.WriteAllBytes(ATargetFile, LOutput);
+  end;
+
   // Copies every file of ASourceDir into ATargetDir, descending into the
   // sub-directories only when ARecursive is set. The target tree is created as
   // needed, so an empty source directory still produces the target directory.
@@ -740,7 +777,7 @@ procedure TCopyCommand.Run(
       TDirectory.CreateDirectory(ATargetDir);
 
     for var LFile in TDirectory.GetFiles(ASourceDir) do
-      TFile.Copy(LFile, TPath.Combine(ATargetDir, TPath.GetFileName(LFile)), True);
+      CopyFile(LFile, TPath.Combine(ATargetDir, TPath.GetFileName(LFile)));
 
     if ARecursive then
       for var LDir in TDirectory.GetDirectories(ASourceDir) do
@@ -748,7 +785,7 @@ procedure TCopyCommand.Run(
   end;
 
 begin
-  var LCopyArgs := AArgs.GetAs<TManifestCopyArguments>;
+  LCopyArgs := AArgs.GetAs<TManifestCopyArguments>;
 
   var LSource := ExpandVariables(LCopyArgs.Source, AEnvironmentVariables);
   if LSource = '' then
@@ -787,7 +824,7 @@ begin
     TDirectory.CreateDirectory(LTargetDir);
 
   TConsole.WriteLine(Format('  Copying %s', [TPath.GetFileName(LSource)]), clCyan);
-  TFile.Copy(LSource, LTargetFile, True);
+  CopyFile(LSource, LTargetFile);
 end;
 
 { TScriptRunner }

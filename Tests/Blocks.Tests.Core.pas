@@ -55,6 +55,14 @@ type
     procedure TestUnknownVariableOnlyClearsItsOwnPlaceholder;
     [Test]
     procedure TestVariableWithEmptyValueResolvesToEmpty;
+
+    // ExpandKnownVariables, used on file contents.
+    [Test]
+    procedure TestKnownExpandsParenthesisSyntax;
+    [Test]
+    procedure TestKnownKeepsUnknownVariable;
+    [Test]
+    procedure TestKnownIgnoresPercentSyntax;
   end;
 
   [TestFixture]
@@ -168,6 +176,24 @@ begin
   // variable is effectively absent and resolves to ''.
   FEnv.Values['EMPTY'] := '';
   Assert.AreEqual('[]', ExpandVariables('[%EMPTY%]', FEnv));
+end;
+
+procedure TExpandVariablesTest.TestKnownExpandsParenthesisSyntax;
+begin
+  FEnv.Values['PROJECT_PATH'] := 'C:\ws\lib';
+  Assert.AreEqual('C:\ws\lib\Source', ExpandKnownVariables('$(project_path)\Source', FEnv));
+end;
+
+procedure TExpandVariablesTest.TestKnownKeepsUnknownVariable;
+begin
+  FEnv.Values['X'] := 'a';
+  Assert.AreEqual('a;$(BDS)\lib', ExpandKnownVariables('$(X);$(BDS)\lib', FEnv));
+end;
+
+procedure TExpandVariablesTest.TestKnownIgnoresPercentSyntax;
+begin
+  FEnv.Values['NAME'] := 'World';
+  Assert.AreEqual('%NAME% %d%%', ExpandKnownVariables('%NAME% %d%%', FEnv));
 end;
 
 { TPlatformInListTest }

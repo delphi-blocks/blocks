@@ -84,6 +84,12 @@ type
     [Test]
     procedure TestCopyDirectoryRecursive;
     [Test]
+    procedure TestCopyExpandsVariablesInFile;
+    [Test]
+    procedure TestCopyWithoutExpandKeepsContent;
+    [Test]
+    procedure TestCopyExpandKeepsAnsiEncoding;
+    [Test]
     procedure TestFilterTrueRunsTheScript;
     [Test]
     procedure TestFilterFalseSkipsTheScript;
@@ -610,6 +616,66 @@ begin
   finally
     TDirectory.Delete(LRoot, True);
   end;
+end;
+
+// Copies in.txt (written as ASource bytes) to out.txt with the given "expand"
+// value and PROJECT_PATH = the temp root; returns the bytes of out.txt.
+function RunCopy(AManifest: TManifest; const ASource: TBytes; AExpand: Boolean): TBytes;
+begin
+  var LRoot := TPath.Combine(TPath.GetTempPath, 'blocks_copy_' + TGUID.NewGuid.ToString);
+  TDirectory.CreateDirectory(LRoot);
+  try
+    TFile.WriteAllBytes(TPath.Combine(LRoot, 'in.txt'), ASource);
+
+    var LScript := TManifestScript.Create;
+    var LEnv := TStringList.Create;
+    try
+      LScript.FromJSONString(
+          '{ "command": "copy", "event": "afterFetchSources", "args": ' +
+          '{ "source": "in.txt", "target": "out.txt", "expand": ' +
+          BoolToStr(AExpand, True).ToLower + ' } }'
+      );
+      LEnv.Values['PROJECT_PATH'] := LRoot;
+
+      TScriptRunner.Execute(AManifest, LScript, LEnv);
+
+      Result := TFile.ReadAllBytes(TPath.Combine(LRoot, 'out.txt'));
+    finally
+      LEnv.Free;
+      LScript.Free;
+    end;
+  finally
+    TDirectory.Delete(LRoot, True);
+  end;
+end;
+
+procedure TScriptRunnerTest.TestCopyExpandsVariablesInFile;
+begin
+  var LSource := TEncoding.UTF8.GetPreamble + TEncoding.UTF8.GetBytes('dir = ''$(PROJECT_PATH)\Source''; $(BDS)');
+  var LOutput := RunCopy(FManifest, LSource, True);
+
+  var LEncoding: TEncoding := nil;
+  var LPreambleSize := TEncoding.GetBufferEncoding(LOutput, LEncoding);
+  Assert.AreEqual(3, LPreambleSize, 'the UTF-8 BOM should be preserved');
+  var LText := LEncoding.GetString(LOutput, LPreambleSize, Length(LOutput) - LPreambleSize);
+  Assert.IsTrue(LText.StartsWith('dir = '''), 'text before the variable should be kept');
+  Assert.IsFalse(LText.Contains('$(PROJECT_PATH)'), 'known variable should be expanded');
+  Assert.IsTrue(LText.EndsWith('\Source''; $(BDS)'), 'unknown variable should be left as is');
+end;
+
+procedure TScriptRunnerTest.TestCopyWithoutExpandKeepsContent;
+begin
+  var LOutput := RunCopy(FManifest, TEncoding.UTF8.GetBytes('$(PROJECT_PATH)'), False);
+  Assert.AreEqual('$(PROJECT_PATH)', TEncoding.UTF8.GetString(LOutput), 'without "expand" the file is copied as is');
+end;
+
+procedure TScriptRunnerTest.TestCopyExpandKeepsAnsiEncoding;
+const
+  AccentedE = #$E8;
+begin
+  var LAnsi := TEncoding.ANSI;
+  var LOutput := RunCopy(FManifest, LAnsi.GetBytes('caff' + AccentedE + ' $(UNKNOWN)'), True);
+  Assert.AreEqual('caff' + AccentedE + ' $(UNKNOWN)', LAnsi.GetString(LOutput), 'an ANSI file should stay ANSI');
 end;
 
 // Runs the 'fake' command with AFilter and the Win32/Release compile variables,
