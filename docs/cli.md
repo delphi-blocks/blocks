@@ -58,7 +58,7 @@ blocks uninstall owner.package
 REM List installed packages
 blocks list
 
-REM Show detected Delphi installations
+REM Show detected Delphi installations and the workspace bound to each registry profile
 blocks product
 
 REM Show all properties for each installation (active platforms, search paths, running status)

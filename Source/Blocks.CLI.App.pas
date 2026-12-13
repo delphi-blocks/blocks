@@ -450,6 +450,15 @@ end;
 
 procedure TProductCommand.Execute;
 
+  // Workspace registered in HKCU\Software\Blocks\Workspaces as the owner of the
+  // product's registry profile, or an empty string when none is. A registered
+  // directory that is no longer a workspace is flagged as missing.
+  function WorkspaceOf(AProduct: TProduct; out AMissing: Boolean): string;
+  begin
+    Result := TSystemConfig.GetWorkspacePath(AProduct.VersionName + ':' + AProduct.RegistryKey);
+    AMissing := (Result <> '') and not TFile.Exists(TPath.Combine(Result, '.blocks\workspace.json'));
+  end;
+
   procedure ShowDetail(AProduct: TProduct);
   begin
     TConsole.WriteLine('  ' + AProduct.VersionName, clCyan);
@@ -457,6 +466,14 @@ procedure TProductCommand.Execute;
     TConsole.WriteLine(Format('    %-22s %s', ['BDS Version:', AProduct.BdsVersion]));
     TConsole.WriteLine(Format('    %-22s %s', ['Root Dir:', AProduct.RootDir]));
     TConsole.WriteLine(Format('    %-22s %s', ['Registry Key:', AProduct.RegistryKey]));
+    var LMissing: Boolean;
+    var LWorkspace := WorkspaceOf(AProduct, LMissing);
+    if LWorkspace = '' then
+      TConsole.WriteLine(Format('    %-22s %s', ['Workspace:', '(none)']))
+    else if LMissing then
+      TConsole.WriteLine(Format('    %-22s %s (not found)', ['Workspace:', LWorkspace]))
+    else
+      TConsole.WriteLine(Format('    %-22s %s', ['Workspace:', LWorkspace]));
     TConsole.WriteLine(
         Format(
             '    %-22s %s',
@@ -534,7 +551,17 @@ begin
   else
   begin
     for var P in TProduct.Products do
-      TConsole.WriteLine(Format('  %-20s %-15s %s', [P.VersionName, P.RegistryKey, P.DisplayName]));
+    begin
+      TConsole.Write(Format('  %-20s %-15s %-22s', [P.VersionName, P.RegistryKey, P.DisplayName]));
+      var LMissing: Boolean;
+      var LWorkspace := WorkspaceOf(P, LMissing);
+      if LWorkspace = '' then
+        TConsole.WriteLine('')
+      else if LMissing then
+        TConsole.WriteLine(LWorkspace + ' (not found)', clYellow)
+      else
+        TConsole.WriteLine(LWorkspace, clGreen);
+    end;
     TConsole.WriteLine;
   end;
 end;
@@ -544,6 +571,7 @@ begin
   TConsole.WriteLine;
   TConsole.WriteLine('Shows Delphi/RAD Studio installations detected in the Windows registry.');
   TConsole.WriteLine('Use the version name shown here as the /product argument for other commands.');
+  TConsole.WriteLine('For each installation it also shows the workspace bound to its registry profile.');
   TConsole.WriteLine;
   TConsole.WriteLine('Usage: ' + AppExeName + ' product [name[:regkey]...] [options]', clWhite);
   TConsole.WriteLine;
